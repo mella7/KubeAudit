@@ -1,0 +1,103 @@
+# Secrets are generated on the controller, kept in ansible/.secrets
+# (git-ignored) and only ever leave it as Kubernetes Secrets.
+- name: App secrets (signing key, HMAC key, users file) on the controller
+  ansible.builtin.command:
+    cmd: "{{ repo_root }}/scripts/gen-k8s-secrets.sh {{ secrets_dir }}/k8s"
+  environment:
+    ADMIN_PASSWORD: "{{ vault_kubeaudit_admin_password }}"
+    VIEWER_PASSWORD: "{{ vault_kubeaudit_viewer_password }}"
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  no_log: true
+
+- name: Manifests from the repository
+  ansible.builtin.copy:
+    src: "{{ repo_root }}/deploy/kubernetes/"
+    dest: "{{ kubeaudit_deploy_dir }}/"
+    mode: preserve
+    directory_mode: "0750"
+
+- name: Secret files for the lab overlay
+  ansible.builtin.copy:
+    src: "{{ secrets_dir }}/k8s/{{ item }}"
+    dest: "{{ kubeaudit_deploy_dir }}/app/overlays/lab/secrets/{{ item }}"
+    mode: "0600"
+  loop: [secret-key, audit-hmac-key, users.json]
+  no_log: true
+
+- name: Overlay pinning the image tag for this lab
+  ansible.builtin.copy:
+    dest: "{{ kubeaudit_deploy_dir }}/app/overlays/lab-pinned/kustomization.yaml"
+    mode: "0640"
+    content: |
+      # {{ ansible_managed }}
+      apiVersion: kustomize.config.k8s.io/v1beta1
+      kind: Kustomization
+      resources:
+        - ../lab
+      images:
+        - name: ghcr.io/mella7/kubeaudit
+          newName: {{ kubeaudit_image }}
+          newTag: "{{ kubeaudit_image_tag }}"
+
+- name: Logging overlay directory
+  ansible.builtin.file:
+    path: "{{ kubeaudit_deploy_dir }}/logging-lab"
+    state: directory
+    mode: "0750"
+
+- name: Lab CA for Filebeat
+  ansible.builtin.copy:
+    src: "{{ secrets_dir }}/pki/ca.crt"
+    dest: "{{ kubeaudit_deploy_dir }}/logging-lab/ca.crt"
+    mode: "0644"
+
+- name: Overlay pointing Filebeat at Logstash on the ELK node
+  ansible.builtin.copy:
+    dest: "{{ kubeaudit_deploy_dir }}/logging-lab/kustomization.yaml"
+    mode: "0640"
+    content: |
+      # {{ ansible_managed }}
+      apiVersion: kustomize.config.k8s.io/v1beta1
+      kind: Kustomization
+      resources:
+        - ../logging
+      configMapGenerator:
+        - name: filebeat-output
+          namespace: logging
+          behavior: replace
+          literals:
+            - LOGSTASH_HOSTS={{ elk_address }}:5044
+            - LOGSTASH_SSL_ENABLED=true
+      secretGenerator:
+        - name: filebeat-logstash-ca
+          namespace: logging
+          files:
+            - ca.crt
+
+- name: Deploy Filebeat
+  ansible.builtin.command: "{{ kubeaudit_kubectl }} apply -k {{ kubeaudit_deploy_dir }}/logging-lab"
+  register: kubeaudit_filebeat_apply
+  changed_when: "kubeaudit_filebeat_apply.stdout_lines | reject('search', 'unchanged') | list | length > 0"
+
+- name: Deploy KubeAudit
+  ansible.builtin.command: "{{ kubeaudit_kubectl }} apply -k {{ kubeaudit_deploy_dir }}/app/overlays/lab-pinned"
+  register: kubeaudit_app_apply
+  changed_when: "kubeaudit_app_apply.stdout_lines | reject('search', 'unchanged') | list | length > 0"
+
+- name: Wait for the rollouts
+  ansible.builtin.command: "{{ kubeaudit_kubectl }} -n {{ item.ns }} rollout status {{ item.kind }} --timeout=300s"
+  loop:
+    - { ns: logging, kind: daemonset/filebeat }
+    - { ns: kubeaudit, kind: deployment/kubeaudit }
+  loop_control:
+    label: "{{ item.kind }}"
+  changed_when: false
+
+- name: Where to go next
+  ansible.builtin.debug:
+    msg:
+      - "App:    http://{{ k8s_address }}:30080"
+      - "Kibana: https://{{ elk_address }}:5601  (user: auditor, read-only)"
+      - "Verify: ansible-playbook playbooks/verify-audit-trail.yml --ask-vault-pass"

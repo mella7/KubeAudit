@@ -1,0 +1,199 @@
+# KubeAudit local demo: the whole pipeline on one machine.
+#
+#   app ──(audit.ndjson)──> filebeat ──> logstash ──> elasticsearch <── kibana
+#
+# Start with `make demo` from the repository root (it writes .env first).
+name: kubeaudit
+
+x-elastic-env: &elastic-env
+  ES_URL: http://elasticsearch:9200
+  ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?run make demo-env}
+  KIBANA_SYSTEM_PASSWORD: ${KIBANA_SYSTEM_PASSWORD:?}
+  LOGSTASH_INTERNAL_PASSWORD: ${LOGSTASH_INTERNAL_PASSWORD:?}
+  AUDITOR_PASSWORD: ${AUDITOR_PASSWORD:?}
+
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ELASTIC_VERSION:-9.5.3}
+    environment:
+      discovery.type: single-node
+      cluster.name: kubeaudit
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
+      xpack.security.enabled: "true"
+      # Single node on a private Docker network. The lab enables TLS on both
+      # layers; see ansible/roles/elk.
+      xpack.security.http.ssl.enabled: "false"
+      xpack.security.transport.ssl.enabled: "false"
+      xpack.license.self_generated.type: basic
+      ES_JAVA_OPTS: -Xms1g -Xmx1g
+    ulimits:
+      memlock: { soft: -1, hard: -1 }
+      nofile: { soft: 65536, hard: 65536 }
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+    ports:
+      - "127.0.0.1:9200:9200"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf -u elastic:$${ELASTIC_PASSWORD} http://localhost:9200/_cluster/health?wait_for_status=yellow >/dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
+
+  es-setup:
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ELASTIC_VERSION:-9.5.3}
+    entrypoint: ["bash", "/setup/setup.sh"]
+    environment:
+      <<: *elastic-env
+      CONF_DIR: /setup/elasticsearch
+    volumes:
+      - ../../elk/setup/setup.sh:/setup/setup.sh:ro
+      - ../../elk/elasticsearch:/setup/elasticsearch:ro
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    restart: "no"
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:${ELASTIC_VERSION:-9.5.3}
+    environment:
+      ELASTICSEARCH_HOSTS: '["http://elasticsearch:9200"]'
+      ELASTICSEARCH_USERNAME: kibana_system
+      ELASTICSEARCH_PASSWORD: ${KIBANA_SYSTEM_PASSWORD}
+      XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY:?}
+      XPACK_SECURITY_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY}
+      XPACK_REPORTING_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY}
+      TELEMETRY_OPTIN: "false"
+    ports:
+      - "127.0.0.1:5601:5601"
+    depends_on:
+      es-setup:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:5601/api/status | grep -q '\"level\":\"available\"'"]
+      interval: 10s
+      timeout: 10s
+      retries: 60
+      start_period: 60s
+
+  kibana-setup:
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ELASTIC_VERSION:-9.5.3}
+    entrypoint: ["bash", "/setup/kibana-setup.sh"]
+    environment:
+      KIBANA_URL: http://kibana:5601
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
+    volumes:
+      - ../../elk/setup/kibana-setup.sh:/setup/kibana-setup.sh:ro
+    depends_on:
+      kibana:
+        condition: service_healthy
+    restart: "no"
+
+  logstash:
+    image: docker.elastic.co/logstash/logstash:${ELASTIC_VERSION:-9.5.3}
+    environment:
+      ES_HOSTS: http://elasticsearch:9200
+      ES_USER: logstash_internal
+      ES_PASSWORD: ${LOGSTASH_INTERNAL_PASSWORD}
+      LS_JAVA_OPTS: -Xms512m -Xmx512m
+      XPACK_MONITORING_ENABLED: "false"
+      CONFIG_RELOAD_AUTOMATIC: "false"
+    volumes:
+      # The whole directory, so the image's default pipeline (which also
+      # binds 5044) is hidden.
+      - ../../elk/logstash/pipeline:/usr/share/logstash/pipeline:ro
+    depends_on:
+      es-setup:
+        condition: service_completed_successfully
+
+  # Prepares the users file and the log directory with the right owner, then exits.
+  app-init:
+    build: ../../app
+    image: kubeaudit:dev
+    user: "0:0"
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        set -e
+        printf '%s\n' "$$DEMO_ADMIN_PASSWORD"  | python -m kubeaudit.useradd /etc/kubeaudit/users.json admin --role admin --password-stdin
+        printf '%s\n' "$$DEMO_VIEWER_PASSWORD" | python -m kubeaudit.useradd /etc/kubeaudit/users.json bob --role viewer --password-stdin
+        chown -R 10001:10001 /etc/kubeaudit /var/log/kubeaudit
+    environment:
+      DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:?}
+      DEMO_VIEWER_PASSWORD: ${DEMO_VIEWER_PASSWORD:?}
+    volumes:
+      - users:/etc/kubeaudit
+      - auditlog:/var/log/kubeaudit
+    restart: "no"
+
+  app:
+    image: kubeaudit:dev
+    build: ../../app
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    environment:
+      KUBEAUDIT_ENV: production
+      KUBEAUDIT_SECRET_KEY: ${KUBEAUDIT_SECRET_KEY:?}
+      KUBEAUDIT_AUDIT_HMAC_KEY: ${KUBEAUDIT_AUDIT_HMAC_KEY:?}
+      KUBEAUDIT_USERS_FILE: /etc/kubeaudit/users.json
+      KUBEAUDIT_AUDIT_LOG_FILE: /var/log/kubeaudit/audit.ndjson
+      KUBEAUDIT_SECURE_COOKIES: "false"   # plain HTTP on localhost
+      KUBEAUDIT_DEMO_ROUTES: "true"
+      KUBEAUDIT_HEARTBEAT_SECONDS: "30"
+      KUBEAUDIT_MAX_LOGIN_FAILURES: "5"
+      # Demo only: lets scripts/simulate_traffic.py pose as several clients via
+      # X-Forwarded-For. Never trust that header without a proxy in front.
+      KUBEAUDIT_TRUSTED_PROXIES: "1"
+    volumes:
+      - users:/etc/kubeaudit:ro
+      - auditlog:/var/log/kubeaudit
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      app-init:
+        condition: service_completed_successfully
+
+  filebeat:
+    image: docker.elastic.co/beats/filebeat:${ELASTIC_VERSION:-9.5.3}
+    user: "0:0"
+    command: ["filebeat", "-e", "--strict.perms=false", "-c", "/usr/share/filebeat/filebeat.yml"]
+    volumes:
+      - ./filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - auditlog:/var/log/kubeaudit:ro
+      - filebeatdata:/usr/share/filebeat/data
+    depends_on:
+      - logstash
+      - app
+
+  # `make traffic`: a scripted mix of normal use, a brute-force burst,
+  # a privilege probe and a crash.
+  traffic:
+    image: kubeaudit:dev
+    profiles: ["tools"]
+    entrypoint: ["python", "/scripts/simulate_traffic.py"]
+    environment:
+      TARGET: http://app:8080
+      DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD}
+      DEMO_VIEWER_PASSWORD: ${DEMO_VIEWER_PASSWORD}
+    volumes:
+      - ../../scripts/simulate_traffic.py:/scripts/simulate_traffic.py:ro
+    depends_on:
+      - app
+
+  # `make verify`: pulls every app event back out of Elasticsearch and
+  # checks the HMAC chains.
+  verify:
+    image: kubeaudit:dev
+    profiles: ["tools"]
+    entrypoint: ["python", "-m", "kubeaudit.verify", "--es-url", "http://elasticsearch:9200", "--es-user", "auditor"]
+    environment:
+      KUBEAUDIT_AUDIT_HMAC_KEY: ${KUBEAUDIT_AUDIT_HMAC_KEY}
+      ES_PASSWORD: ${AUDITOR_PASSWORD}
+
+volumes:
+  esdata:
+  users:
+  auditlog:
+  filebeatdata:

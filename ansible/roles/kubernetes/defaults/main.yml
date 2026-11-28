@@ -1,0 +1,4 @@
+kubernetes_cluster_name: kubeaudit-lab
+kubernetes_kubeconfig_user: "{{ ansible_user }}"
+kubernetes_firewalld: true
+kubernetes_kubectl: kubectl --kubeconfig /etc/kubernetes/admin.conf

@@ -1,0 +1,20 @@
+<table class="events">
+  <thead>
+    <tr><th>Time (UTC)</th><th>Seq</th><th>Action</th><th>Outcome</th><th>User</th><th>Source</th><th>Message</th></tr>
+  </thead>
+  <tbody>
+  {% for e in events %}
+    <tr class="outcome-{{ e.event.outcome }}">
+      <td><code>{{ e['@timestamp'][11:23] }}</code></td>
+      <td>{{ e.event.sequence }}</td>
+      <td><code>{{ e.event.action }}</code></td>
+      <td><span class="pill pill-{{ e.event.outcome }}">{{ e.event.outcome }}</span></td>
+      <td>{{ e.user.name if e.user else '' }}</td>
+      <td>{{ e.source.ip if e.source else '' }}</td>
+      <td>{{ e.message }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="7" class="muted">Nothing recorded yet in this process.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>

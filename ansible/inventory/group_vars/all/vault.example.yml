@@ -1,0 +1,9 @@
+# cp vault.example.yml vault.yml && ansible-vault encrypt vault.yml
+# Use long random values, e.g.:  python3 -c 'import secrets; print(secrets.token_urlsafe(24))'
+vault_elastic_password: CHANGE_ME
+vault_kibana_system_password: CHANGE_ME
+vault_logstash_internal_password: CHANGE_ME
+vault_auditor_password: CHANGE_ME
+vault_kibana_encryption_key: CHANGE_ME_AT_LEAST_32_CHARACTERS_LONG
+vault_kubeaudit_admin_password: CHANGE_ME
+vault_kubeaudit_viewer_password: CHANGE_ME

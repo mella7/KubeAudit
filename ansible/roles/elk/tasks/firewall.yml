@@ -1,0 +1,14 @@
+- name: Kibana reachable from the admin networks
+  ansible.posix.firewalld:
+    rich_rule: 'rule family="ipv4" source address="{{ item }}" port port="5601" protocol="tcp" accept'
+    permanent: true
+    immediate: true
+    state: enabled
+  loop: "{{ admin_cidrs }}"
+
+- name: Beats input reachable from the Kubernetes node only
+  ansible.posix.firewalld:
+    rich_rule: 'rule family="ipv4" source address="{{ k8s_address }}" port port="5044" protocol="tcp" accept'
+    permanent: true
+    immediate: true
+    state: enabled

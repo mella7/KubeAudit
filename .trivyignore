@@ -1,0 +1,8 @@
+# Accepted findings, each with a reason. Reviewed with every change to deploy/.
+#
+# Filebeat (deploy/kubernetes/logging/daemonset.yaml) must run as root and
+# mount /var/log from the node to read container and API audit logs. It runs
+# alone in the "logging" namespace with every capability dropped, read-only
+# host mounts and a read-only root filesystem.
+AVD-KSV-0012
+AVD-KSV-0023

@@ -1,0 +1,5 @@
+elk_es_heap: 1g
+elk_es_http_host: 127.0.0.1   # only Logstash and Kibana (same node) talk to it
+elk_es_ca: /etc/elasticsearch/certs/http_ca.crt
+elk_es_url: https://localhost:9200
+elk_setup_dir: /opt/kubeaudit/elk-setup

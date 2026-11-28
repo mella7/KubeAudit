@@ -1,0 +1,116 @@
+# The RPM auto-configures security on install: TLS on HTTP and transport,
+# a CA at /etc/elasticsearch/certs/http_ca.crt and a random elastic password.
+# We keep its TLS setup and replace the password with the one from the vault.
+- name: Heap size
+  ansible.builtin.copy:
+    dest: /etc/elasticsearch/jvm.options.d/heap.options
+    content: |
+      -Xms{{ elk_es_heap }}
+      -Xmx{{ elk_es_heap }}
+    owner: root
+    group: elasticsearch
+    mode: "0640"
+  notify: Restart elasticsearch
+
+- name: Bind the HTTP layer to a single address
+  ansible.builtin.lineinfile:
+    path: /etc/elasticsearch/elasticsearch.yml
+    regexp: '^http\.host:'
+    line: "http.host: {{ elk_es_http_host }}"
+  notify: Restart elasticsearch
+
+- name: Cluster name
+  ansible.builtin.lineinfile:
+    path: /etc/elasticsearch/elasticsearch.yml
+    regexp: '^#?cluster\.name:'
+    line: "cluster.name: kubeaudit"
+  notify: Restart elasticsearch
+
+- name: Start Elasticsearch
+  ansible.builtin.systemd_service:
+    name: elasticsearch
+    enabled: true
+    state: started
+
+- name: Apply pending restarts now
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for the HTTPS port
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: 9200
+    timeout: 180
+
+- name: Does the vault password for elastic already work?
+  ansible.builtin.uri:
+    url: "{{ elk_es_url }}/_security/_authenticate"
+    user: elastic
+    password: "{{ vault_elastic_password }}"
+    force_basic_auth: true
+    ca_path: "{{ elk_es_ca }}"
+    status_code: [200, 401]
+  register: elk_es_auth
+  retries: 20
+  delay: 5
+  until: elk_es_auth.status in [200, 401]
+  no_log: true
+
+- name: Take over the elastic account
+  when: elk_es_auth.status == 401
+  no_log: true
+  block:
+    - name: Generate a one-time password with the bundled tool
+      ansible.builtin.command: /usr/share/elasticsearch/bin/elasticsearch-reset-password -u elastic -a -b -s
+      register: elk_es_reset
+      changed_when: true
+
+    - name: Set the vault password
+      ansible.builtin.uri:
+        url: "{{ elk_es_url }}/_security/user/elastic/_password"
+        method: POST
+        user: elastic
+        password: "{{ elk_es_reset.stdout | trim }}"
+        force_basic_auth: true
+        ca_path: "{{ elk_es_ca }}"
+        body_format: json
+        body:
+          password: "{{ vault_elastic_password }}"
+
+- name: Copy the bootstrap script and definitions from the repository
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ elk_setup_dir }}/{{ item.dest }}"
+    mode: "{{ item.mode | default('0644') }}"
+  loop:
+    - { src: "{{ repo_root }}/elk/setup/setup.sh", dest: setup.sh, mode: "0750" }
+    - { src: "{{ repo_root }}/elk/setup/kibana-setup.sh", dest: kibana-setup.sh, mode: "0750" }
+    - { src: "{{ repo_root }}/elk/elasticsearch/index-template.json", dest: elasticsearch/index-template.json }
+    - { src: "{{ repo_root }}/elk/elasticsearch/role-logstash-writer.json", dest: elasticsearch/role-logstash-writer.json }
+    - { src: "{{ repo_root }}/elk/elasticsearch/role-auditor.json", dest: elasticsearch/role-auditor.json }
+  loop_control:
+    label: "{{ item.dest }}"
+
+- name: ILM policy with the retention configured for this lab
+  ansible.builtin.copy:
+    dest: "{{ elk_setup_dir }}/elasticsearch/ilm-policy.json"
+    mode: "0644"
+    content: "{{ ilm | to_nice_json }}"
+  vars:
+    base: "{{ lookup('ansible.builtin.file', repo_root + '/elk/elasticsearch/ilm-policy.json') | from_json }}"
+    ilm: >-
+      {{ base | combine({'policy': {'phases': {
+           'warm': {'min_age': retention_readonly_after},
+           'delete': {'min_age': retention_delete_after}}}}, recursive=true) }}
+
+- name: Roles, users, ILM policy and index template (same script as the demo)
+  ansible.builtin.command: "{{ elk_setup_dir }}/setup.sh"
+  environment:
+    ES_URL: "{{ elk_es_url }}"
+    ES_CACERT: "{{ elk_es_ca }}"
+    CONF_DIR: "{{ elk_setup_dir }}/elasticsearch"
+    ELASTIC_PASSWORD: "{{ vault_elastic_password }}"
+    KIBANA_SYSTEM_PASSWORD: "{{ vault_kibana_system_password }}"
+    LOGSTASH_INTERNAL_PASSWORD: "{{ vault_logstash_internal_password }}"
+    AUDITOR_PASSWORD: "{{ vault_auditor_password }}"
+  changed_when: false
+  no_log: true

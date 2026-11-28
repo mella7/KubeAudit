@@ -1,0 +1,44 @@
+# kind cluster used by CI and for quick local testing.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+images:
+  - name: ghcr.io/mella7/kubeaudit
+    newName: kubeaudit
+    newTag: dev
+patches:
+  - target:
+      kind: Deployment
+      name: kubeaudit
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 2
+      - op: replace
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Never
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: kubeaudit
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 2
+  - target:
+      kind: ConfigMap
+      name: kubeaudit-config
+    patch: |-
+      - op: replace
+        path: /data/KUBEAUDIT_SECURE_COOKIES
+        value: "false"
+      - op: add
+        path: /data/KUBEAUDIT_DEMO_ROUTES
+        value: "true"
+secretGenerator:
+  - name: kubeaudit-secrets
+    namespace: kubeaudit
+    files:
+      - secret-key=secrets/secret-key
+      - audit-hmac-key=secrets/audit-hmac-key
+      - users.json=secrets/users.json

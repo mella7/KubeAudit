@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}KubeAudit{% endblock %} · KubeAudit</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="{{ url_for('kubeaudit.index') }}">
+      <img src="{{ url_for('static', filename='favicon.svg') }}" alt="" width="22" height="22">
+      KubeAudit
+    </a>
+    <nav>
+      {% if user %}
+        <a href="{{ url_for('kubeaudit.dashboard') }}">Dashboard</a>
+        {% if user.has_role('admin') %}<a href="{{ url_for('kubeaudit.admin_events') }}">Audit trail</a>{% endif %}
+        <form method="post" action="{{ url_for('kubeaudit.logout') }}" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="link">Log out <span class="muted">({{ user.name }})</span></button>
+        </form>
+      {% else %}
+        <a href="{{ url_for('kubeaudit.login') }}">Log in</a>
+      {% endif %}
+    </nav>
+  </header>
+
+  <main class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, text in messages %}
+        <div class="flash flash-{{ category }}" role="status">{{ text }}</div>
+      {% endfor %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="footer">
+    <span>v{{ version }}</span>
+    <span>served by <code>{{ pod }}</code></span>
+    <span>every request on this page is recorded</span>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,108 @@
+{
+  "index_patterns": ["logs-kubeaudit.*-*"],
+  "data_stream": {},
+  "priority": 500,
+  "_meta": { "description": "KubeAudit application and Kubernetes API audit events" },
+  "template": {
+    "settings": {
+      "index.lifecycle.name": "kubeaudit-retention",
+      "index.number_of_replicas": 0,
+      "index.mapping.total_fields.limit": 2000
+    },
+    "mappings": {
+      "dynamic_templates": [
+        {
+          "strings_as_keyword": {
+            "match_mapping_type": "string",
+            "mapping": { "type": "keyword", "ignore_above": 1024 }
+          }
+        }
+      ],
+      "properties": {
+        "@timestamp": { "type": "date" },
+        "message": { "type": "match_only_text" },
+        "tags": { "type": "keyword" },
+        "data_stream": {
+          "properties": {
+            "type": { "type": "constant_keyword" },
+            "dataset": { "type": "constant_keyword" },
+            "namespace": { "type": "constant_keyword" }
+          }
+        },
+        "event": {
+          "properties": {
+            "action": { "type": "keyword" },
+            "category": { "type": "keyword" },
+            "type": { "type": "keyword" },
+            "outcome": { "type": "keyword" },
+            "reason": { "type": "keyword" },
+            "dataset": { "type": "keyword" },
+            "created": { "type": "date" },
+            "sequence": { "type": "long" },
+            "duration": { "type": "long" }
+          }
+        },
+        "user": {
+          "properties": {
+            "name": { "type": "keyword" },
+            "roles": { "type": "keyword" }
+          }
+        },
+        "source": {
+          "properties": {
+            "ip": { "type": "ip", "ignore_malformed": true }
+          }
+        },
+        "http": {
+          "properties": {
+            "request": { "properties": { "method": { "type": "keyword" } } },
+            "response": { "properties": { "status_code": { "type": "long" } } }
+          }
+        },
+        "url": {
+          "properties": {
+            "path": { "type": "keyword" },
+            "original": { "type": "keyword", "ignore_above": 4096 }
+          }
+        },
+        "error": {
+          "properties": {
+            "type": { "type": "keyword" },
+            "message": { "type": "match_only_text" },
+            "stack_trace": { "type": "match_only_text" }
+          }
+        },
+        "kubeaudit": {
+          "properties": {
+            "chain": {
+              "properties": {
+                "id": { "type": "keyword" },
+                "prev": { "type": "keyword" },
+                "hmac": { "type": "keyword" }
+              }
+            }
+          }
+        },
+        "k8s_audit": {
+          "properties": {
+            "verb": { "type": "keyword" },
+            "stage": { "type": "keyword" },
+            "level": { "type": "keyword" },
+            "requestURI": { "type": "keyword", "ignore_above": 4096 },
+            "requestReceivedTimestamp": { "type": "date" },
+            "stageTimestamp": { "type": "date" },
+            "annotations": { "type": "flattened" },
+            "requestObject": { "type": "flattened" },
+            "responseObject": { "type": "flattened" },
+            "responseStatus": {
+              "properties": {
+                "code": { "type": "long" },
+                "details": { "type": "flattened" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

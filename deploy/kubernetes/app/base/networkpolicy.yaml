@@ -1,0 +1,24 @@
+# Zero trust inside the namespace: nothing in, nothing out, then open only
+# what the app needs. It needs inbound HTTP and no outbound traffic at all
+# (logs leave through stdout, picked up by Filebeat on the node).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kubeaudit-allow-http
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: web
+  policyTypes: ["Ingress"]
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8080

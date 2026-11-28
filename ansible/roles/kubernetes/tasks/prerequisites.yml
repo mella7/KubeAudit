@@ -1,0 +1,70 @@
+- name: Packages Kubernetes and containerd expect
+  ansible.builtin.dnf:
+    name: [container-selinux, conntrack-tools, socat, iproute-tc, jq, tar]
+    state: present
+
+- name: Swap off now
+  ansible.builtin.command: swapoff -a
+  when: ansible_facts['swaptotal_mb'] | int > 0
+  changed_when: true
+
+- name: Swap off after reboot
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^([^#].*\sswap\s.*)$'
+    replace: '# \1'
+
+- name: Kernel modules for container networking
+  community.general.modprobe:
+    name: "{{ item }}"
+    state: present
+    persistent: present
+  loop: [overlay, br_netfilter]
+
+- name: Bridge and forwarding sysctls
+  ansible.posix.sysctl:
+    name: "{{ item }}"
+    value: "1"
+    sysctl_file: /etc/sysctl.d/90-kubernetes.conf
+    reload: true
+  loop:
+    - net.bridge.bridge-nf-call-iptables
+    - net.bridge.bridge-nf-call-ip6tables
+    - net.ipv4.ip_forward
+
+- name: Firewall - API server, kubelet, app NodePort
+  when: kubernetes_firewalld
+  block:
+    - name: Open control-plane ports
+      ansible.posix.firewalld:
+        port: "{{ item }}"
+        permanent: true
+        immediate: true
+        state: enabled
+      loop: [6443/tcp, 10250/tcp]
+
+    - name: App NodePort from the admin networks
+      ansible.posix.firewalld:
+        rich_rule: 'rule family="ipv4" source address="{{ item }}" port port="30080" protocol="tcp" accept'
+        permanent: true
+        immediate: true
+        state: enabled
+      loop: "{{ admin_cidrs }}"
+
+    # Pod and service traffic is filtered by Calico NetworkPolicies, not by
+    # firewalld, which otherwise drops it.
+    - name: Trust pod and service networks
+      ansible.posix.firewalld:
+        zone: trusted
+        source: "{{ item }}"
+        permanent: true
+        immediate: true
+        state: enabled
+      loop: ["{{ pod_cidr }}", "{{ service_cidr }}"]
+
+    - name: Masquerade for pod egress
+      ansible.posix.firewalld:
+        masquerade: true
+        permanent: true
+        immediate: true
+        state: enabled

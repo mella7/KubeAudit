@@ -1,0 +1,52 @@
+# Two inputs, both tagged with kubeaudit_stream so Logstash can route them:
+#   app        - JSON audit events from the KubeAudit pods (stdout)
+#   k8s-audit  - kube-apiserver audit log (control-plane nodes only)
+filebeat.inputs:
+  - type: filestream
+    id: kubeaudit-app
+    paths:
+      # <pod>_<namespace>_<container>-<id>.log, only the kubeaudit namespace
+      - /var/log/containers/*_kubeaudit_*.log
+    prospector.scanner.symlinks: true
+    parsers:
+      - container:
+          stream: stdout
+    processors:
+      - add_kubernetes_metadata:
+          host: ${NODE_NAME}
+          matchers:
+            - logs_path:
+                logs_path: /var/log/containers/
+      - decode_json_fields:
+          fields: ["message"]
+          target: ""
+          overwrite_keys: true
+          add_error_key: true
+    fields:
+      kubeaudit_stream: app
+    fields_under_root: true
+
+  - type: filestream
+    id: kubernetes-api-audit
+    paths:
+      - /var/log/kubernetes/audit/audit.log
+    parsers:
+      - ndjson:
+          target: k8s_audit
+          add_error_key: true
+    fields:
+      kubeaudit_stream: k8s-audit
+    fields_under_root: true
+
+output.logstash:
+  hosts: ["${LOGSTASH_HOSTS}"]
+  ssl.enabled: ${LOGSTASH_SSL_ENABLED:true}
+  ssl.certificate_authorities: ["/etc/filebeat/tls/ca.crt"]
+  ssl.verification_mode: full
+
+# Registry on the node so restarts do not re-ship or skip lines.
+path.data: /usr/share/filebeat/data
+logging.to_stderr: true
+logging.to_files: false
+logging.level: info
+http.enabled: false

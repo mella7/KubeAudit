@@ -1,0 +1,29 @@
+# {{ ansible_managed }}
+server.host: "0.0.0.0"
+server.port: 5601
+server.publicBaseUrl: "https://{{ elk_address }}:5601"
+server.ssl.enabled: true
+server.ssl.certificate: /etc/kibana/certs/kibana.crt
+server.ssl.key: /etc/kibana/certs/kibana.key
+
+elasticsearch.hosts: ["{{ elk_es_url }}"]
+elasticsearch.username: kibana_system
+elasticsearch.password: "${KIBANA_ES_PASSWORD}"
+elasticsearch.ssl.certificateAuthorities: ["/etc/kibana/certs/es_http_ca.crt"]
+
+xpack.encryptedSavedObjects.encryptionKey: "${KIBANA_ENCRYPTION_KEY}"
+xpack.security.encryptionKey: "${KIBANA_ENCRYPTION_KEY}"
+xpack.reporting.encryptionKey: "${KIBANA_ENCRYPTION_KEY}"
+xpack.security.session.idleTimeout: "30m"
+xpack.security.session.lifespan: "8h"
+telemetry.optIn: false
+
+logging:
+  appenders:
+    file:
+      type: file
+      fileName: /var/log/kibana/kibana.log
+      layout:
+        type: json
+  root:
+    appenders: [default, file]

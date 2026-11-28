@@ -1,0 +1,74 @@
+# kube-apiserver audit policy for KubeAudit.
+# Rules are evaluated top to bottom; the first match decides the level.
+#   None             - not recorded
+#   Metadata         - who, what, when, from where (no bodies)
+#   Request          - plus the request body
+#   RequestResponse  - plus the response body
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages:
+  - RequestReceived
+rules:
+  # Noise: health checks, discovery, and system components reading state.
+  - level: None
+    nonResourceURLs: ["/healthz*", "/livez*", "/readyz*", "/version", "/metrics", "/openapi*", "/api", "/apis*"]
+  - level: None
+    users: ["system:kube-proxy"]
+    verbs: ["watch"]
+    resources:
+      - group: ""
+        resources: ["endpoints", "services", "services/status"]
+  - level: None
+    userGroups: ["system:nodes"]
+    verbs: ["get", "watch", "list"]
+  - level: None
+    users: ["system:kube-scheduler", "system:kube-controller-manager", "system:apiserver"]
+    verbs: ["get", "watch", "list"]
+  - level: None
+    resources:
+      - group: "coordination.k8s.io"
+        resources: ["leases"]
+  - level: None
+    resources:
+      - group: ""
+        resources: ["events"]
+      - group: "events.k8s.io"
+        resources: ["events"]
+
+  # Secrets, ConfigMaps and tokens: record access, never the payload.
+  - level: Metadata
+    resources:
+      - group: ""
+        resources: ["secrets", "configmaps", "serviceaccounts/token"]
+      - group: "authentication.k8s.io"
+        resources: ["tokenreviews"]
+
+  # Interactive access to workloads is always worth a full record.
+  - level: RequestResponse
+    resources:
+      - group: ""
+        resources: ["pods/exec", "pods/attach", "pods/portforward", "pods/ephemeralcontainers"]
+
+  # Who changed permissions, and to what.
+  - level: RequestResponse
+    verbs: ["create", "update", "patch", "delete", "deletecollection"]
+    resources:
+      - group: "rbac.authorization.k8s.io"
+      - group: "admissionregistration.k8s.io"
+
+  # Every change to the audited application and the log shipper.
+  - level: Request
+    verbs: ["create", "update", "patch", "delete", "deletecollection"]
+    namespaces: ["kubeaudit", "logging"]
+
+  # Any other write in the cluster.
+  - level: Metadata
+    verbs: ["create", "update", "patch", "delete", "deletecollection"]
+
+  # Reads by humans (not system accounts) on everything else.
+  - level: Metadata
+    verbs: ["get", "list", "watch"]
+    userGroups: ["system:masters", "system:authenticated"]
+
+  # Catch-all.
+  - level: None

@@ -1,0 +1,41 @@
+# Pull every KubeAudit event back out of Elasticsearch (as the read-only
+# auditor user) and check the HMAC chains.
+#
+#   ansible-playbook playbooks/verify-audit-trail.yml --ask-vault-pass
+- name: Verify the audit trail
+  hosts: elk
+  vars:
+    tool_dir: /opt/kubeaudit/tools
+  tasks:
+    - name: Install the verifier (standard library only, no packages)
+      ansible.builtin.copy:
+        src: "{{ repo_root }}/app/kubeaudit/{{ item }}"
+        dest: "{{ tool_dir }}/kubeaudit/{{ item }}"
+        mode: "0644"
+      loop: [__init__.py, audit.py, verify.py]
+
+    - name: Run the verifier
+      ansible.builtin.command:
+        cmd: >-
+          python3 -m kubeaudit.verify
+          --es-url https://localhost:9200
+          --es-user auditor
+          --es-cacert /etc/elasticsearch/certs/http_ca.crt
+        chdir: "{{ tool_dir }}"
+      environment:
+        KUBEAUDIT_AUDIT_HMAC_KEY: "{{ lookup('ansible.builtin.file', secrets_dir + '/k8s/audit-hmac-key') }}"
+        ES_PASSWORD: "{{ vault_auditor_password }}"
+      register: verify_result
+      changed_when: false
+      failed_when: false
+      no_log: false
+
+    - name: Report
+      ansible.builtin.debug:
+        msg: "{{ verify_result.stdout_lines }}"
+
+    - name: Fail when the trail was tampered with
+      ansible.builtin.assert:
+        that: verify_result.rc == 0
+        fail_msg: "Audit trail verification FAILED - see the report above"
+        success_msg: "Audit trail intact"

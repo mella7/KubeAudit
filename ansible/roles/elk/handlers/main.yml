@@ -1,0 +1,14 @@
+- name: Restart elasticsearch
+  ansible.builtin.systemd_service:
+    name: elasticsearch
+    state: restarted
+
+- name: Restart logstash
+  ansible.builtin.systemd_service:
+    name: logstash
+    state: restarted
+
+- name: Restart kibana
+  ansible.builtin.systemd_service:
+    name: kibana
+    state: restarted

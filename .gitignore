@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+
+# Secrets: generated locally, never committed
+.env
+deploy/kubernetes/app/overlays/*/secrets/
+deploy/kubernetes/logging-ci/
+ansible/.secrets/
+ansible/inventory/hosts.yml
+ansible/inventory/group_vars/all/vault.yml
+users.json
+*.ndjson
+
+# Editors
+.vscode/
+.idea/
+*.swp
+.DS_Store

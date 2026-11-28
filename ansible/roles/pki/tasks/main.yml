@@ -1,0 +1,82 @@
+# A small private CA for the TLS endpoints that Elasticsearch does not cover
+# itself: the Logstash Beats input (Filebeat -> Logstash) and Kibana.
+# Elasticsearch keeps the CA it generates at install time.
+- name: Install the crypto library used by community.crypto
+  ansible.builtin.dnf:
+    name: python3-cryptography
+    state: present
+
+- name: PKI directory
+  ansible.builtin.file:
+    path: "{{ pki_dir }}"
+    state: directory
+    mode: "0700"
+
+- name: CA private key
+  community.crypto.openssl_privatekey:
+    path: "{{ pki_dir }}/ca.key"
+    type: ECC
+    curve: secp384r1
+    mode: "0600"
+
+- name: CA certificate signing request
+  community.crypto.openssl_csr_pipe:
+    privatekey_path: "{{ pki_dir }}/ca.key"
+    common_name: "{{ pki_ca_common_name }}"
+    basic_constraints: ["CA:TRUE", "pathlen:0"]
+    basic_constraints_critical: true
+    key_usage: [keyCertSign, cRLSign]
+    key_usage_critical: true
+  register: pki_ca_csr
+  changed_when: false
+
+- name: Self-signed CA certificate
+  community.crypto.x509_certificate:
+    path: "{{ pki_dir }}/ca.crt"
+    csr_content: "{{ pki_ca_csr.csr }}"
+    privatekey_path: "{{ pki_dir }}/ca.key"
+    provider: selfsigned
+    selfsigned_not_after: "+3650d"
+    mode: "0644"
+
+- name: Server private keys (PKCS#8, as Logstash requires)
+  community.crypto.openssl_privatekey:
+    path: "{{ pki_dir }}/{{ item.name }}.key"
+    type: RSA
+    size: 3072
+    format: pkcs8
+    mode: "0600"
+  loop: "{{ pki_certificates }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Server certificate signing requests
+  community.crypto.openssl_csr_pipe:
+    privatekey_path: "{{ pki_dir }}/{{ item.name }}.key"
+    common_name: "{{ item.name }}.{{ ansible_facts['fqdn'] }}"
+    subject_alt_name: "{{ item.sans }}"
+    extended_key_usage: [serverAuth]
+  loop: "{{ pki_certificates }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: pki_server_csrs
+  changed_when: false
+
+- name: Server certificates signed by the lab CA
+  community.crypto.x509_certificate:
+    path: "{{ pki_dir }}/{{ item.item.name }}.crt"
+    csr_content: "{{ item.csr }}"
+    provider: ownca
+    ownca_path: "{{ pki_dir }}/ca.crt"
+    ownca_privatekey_path: "{{ pki_dir }}/ca.key"
+    ownca_not_after: "+{{ pki_validity_days }}d"
+    mode: "0644"
+  loop: "{{ pki_server_csrs.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+- name: Bring the CA certificate back to the controller (Filebeat needs it)
+  ansible.builtin.fetch:
+    src: "{{ pki_dir }}/ca.crt"
+    dest: "{{ secrets_dir }}/pki/ca.crt"
+    flat: true

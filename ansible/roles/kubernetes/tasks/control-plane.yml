@@ -1,0 +1,54 @@
+- name: API server audit policy from the repository
+  ansible.builtin.copy:
+    src: "{{ repo_root }}/deploy/kubernetes/cluster/audit-policy.yaml"
+    dest: /etc/kubernetes/audit/policy.yaml
+    mode: "0600"
+  register: kubernetes_audit_policy
+
+- name: Audit log directory
+  ansible.builtin.file:
+    path: /var/log/kubernetes/audit
+    state: directory
+    mode: "0700"
+
+- name: Write the kubeadm configuration
+  ansible.builtin.template:
+    src: kubeadm-config.yaml.j2
+    dest: /etc/kubernetes/kubeadm-config.yaml
+    mode: "0600"
+
+- name: Initialise the control plane
+  ansible.builtin.command: kubeadm init --config /etc/kubernetes/kubeadm-config.yaml --upload-certs
+  args:
+    creates: /etc/kubernetes/admin.conf
+  register: kubernetes_kubeadm_init
+
+- name: Restart the API server when the audit policy changes
+  ansible.builtin.shell:
+    cmd: set -o pipefail && crictl ps -q --name kube-apiserver | xargs -r crictl stop
+  args:
+    executable: /bin/bash
+  when: kubernetes_audit_policy is changed and kubernetes_kubeadm_init is skipped
+  changed_when: true
+
+- name: Install the kubeconfig for the admin user
+  ansible.builtin.copy:
+    src: /etc/kubernetes/admin.conf
+    dest: "~{{ kubernetes_kubeconfig_user }}/.kube/config"
+    remote_src: true
+    owner: "{{ kubernetes_kubeconfig_user }}"
+    mode: "0600"
+
+- name: Wait for the API server
+  ansible.builtin.command: "{{ kubernetes_kubectl }} get --raw /readyz"
+  register: kubernetes_readyz
+  retries: 30
+  delay: 5
+  until: kubernetes_readyz.rc == 0
+  changed_when: false
+
+- name: Single-node lab - allow workloads on the control plane
+  ansible.builtin.command: "{{ kubernetes_kubectl }} taint nodes --all node-role.kubernetes.io/control-plane-"
+  register: kubernetes_untaint
+  changed_when: "'untainted' in kubernetes_untaint.stdout"
+  failed_when: kubernetes_untaint.rc != 0 and 'not found' not in kubernetes_untaint.stderr

@@ -1,0 +1,2 @@
+kubeaudit_deploy_dir: /opt/kubeaudit/kubernetes
+kubeaudit_kubectl: kubectl --kubeconfig /etc/kubernetes/admin.conf

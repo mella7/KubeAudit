@@ -1,0 +1,9 @@
+{
+  "cluster": ["monitor"],
+  "indices": [
+    {
+      "names": ["logs-kubeaudit.*"],
+      "privileges": ["create_doc", "auto_configure"]
+    }
+  ]
+}

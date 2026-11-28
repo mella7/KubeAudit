@@ -1,0 +1,63 @@
+- name: Kibana certificate directory
+  ansible.builtin.file:
+    path: /etc/kibana/certs
+    state: directory
+    owner: root
+    group: kibana
+    mode: "0750"
+
+- name: Kibana TLS material
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "/etc/kibana/certs/{{ item.dest }}"
+    remote_src: true
+    owner: root
+    group: kibana
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: "{{ pki_dir }}/kibana.crt", dest: kibana.crt, mode: "0644" }
+    - { src: "{{ pki_dir }}/kibana.key", dest: kibana.key, mode: "0640" }
+    - { src: "{{ pki_dir }}/ca.crt", dest: lab_ca.crt, mode: "0644" }
+    - { src: "{{ elk_es_ca }}", dest: es_http_ca.crt, mode: "0644" }
+  loop_control:
+    label: "{{ item.dest }}"
+  notify: Restart kibana
+
+- name: Kibana configuration
+  ansible.builtin.template:
+    src: kibana.yml.j2
+    dest: /etc/kibana/kibana.yml
+    owner: root
+    group: kibana
+    mode: "0640"
+  notify: Restart kibana
+
+- name: Kibana secrets (environment, root-only)
+  ansible.builtin.copy:
+    dest: /etc/sysconfig/kibana
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      KIBANA_ES_PASSWORD={{ vault_kibana_system_password }}
+      KIBANA_ENCRYPTION_KEY={{ vault_kibana_encryption_key }}
+  no_log: true
+  notify: Restart kibana
+
+- name: Start Kibana
+  ansible.builtin.systemd_service:
+    name: kibana
+    enabled: true
+    state: started
+
+- name: Apply pending restarts now
+  ansible.builtin.meta: flush_handlers
+
+- name: Data views
+  ansible.builtin.command: "{{ elk_setup_dir }}/kibana-setup.sh"
+  environment:
+    KIBANA_URL: https://localhost:5601
+    KIBANA_CACERT: /etc/kibana/certs/lab_ca.crt
+    ELASTIC_PASSWORD: "{{ vault_elastic_password }}"
+  changed_when: false
+  no_log: true

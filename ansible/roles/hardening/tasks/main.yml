@@ -1,0 +1,147 @@
+- name: Check the platform
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['os_family'] == 'RedHat'
+      - ansible_facts['distribution_major_version'] | int >= 9
+    fail_msg: "This role targets RHEL 9 family hosts (RHEL, Rocky, Alma)."
+
+- name: Install baseline packages
+  ansible.builtin.dnf:
+    name:
+      - audit
+      - chrony
+      - firewalld
+      - policycoreutils-python-utils
+      - python3-libselinux
+      - python3-dnf-plugin-versionlock
+      - dnf-automatic
+    state: present
+
+- name: Apply pending security updates
+  ansible.builtin.dnf:  # noqa: package-latest - security errata only, on purpose
+    name: "*"
+    security: true
+    state: latest
+  tags: [updates]
+
+- name: Install security updates automatically from now on
+  ansible.builtin.lineinfile:
+    path: /etc/dnf/automatic.conf
+    regexp: "^upgrade_type\\s*="
+    line: upgrade_type = security
+
+- name: Enable the dnf-automatic timer
+  ansible.builtin.systemd_service:
+    name: dnf-automatic-install.timer
+    enabled: true
+    state: started
+
+# --- SELinux stays on (the 2024 version switched it to permissive) ----------
+- name: Keep SELinux in the configured mode
+  ansible.posix.selinux:
+    policy: targeted
+    state: "{{ selinux_state }}"
+  register: hardening_selinux_result
+
+- name: Warn when a reboot is needed for SELinux
+  ansible.builtin.debug:
+    msg: "SELinux mode changed and needs a reboot to take full effect."
+  when: hardening_selinux_result.reboot_required | default(false)
+
+# --- time: log correlation is useless without it (A.8.17) -------------------
+- name: Configure chrony
+  ansible.builtin.template:
+    src: chrony.conf.j2
+    dest: /etc/chrony.conf
+    mode: "0644"
+  notify: Restart chronyd
+
+- name: Enable chronyd
+  ansible.builtin.systemd_service:
+    name: chronyd
+    enabled: true
+    state: started
+
+- name: Use UTC on servers
+  community.general.timezone:
+    name: UTC
+
+# --- SSH ------------------------------------------------------------------
+- name: Look for the admin user's SSH key before disabling passwords
+  ansible.builtin.stat:
+    path: "~{{ ansible_user }}/.ssh/authorized_keys"
+  register: hardening_authorized_keys
+  become: false
+  when: ssh_disable_password_auth
+
+- name: Refuse to lock you out
+  ansible.builtin.assert:
+    that: hardening_authorized_keys.stat.exists and hardening_authorized_keys.stat.size > 0
+    fail_msg: >-
+      {{ ansible_user }} has no ~/.ssh/authorized_keys. Install your key first
+      (ssh-copy-id) or set ssh_disable_password_auth: false.
+  when: ssh_disable_password_auth
+
+- name: Login banner
+  ansible.builtin.copy:
+    content: "{{ login_banner }}"
+    dest: "{{ item }}"
+    mode: "0644"
+  loop: [/etc/issue, /etc/issue.net]
+
+- name: Harden sshd
+  ansible.builtin.template:
+    src: sshd-hardening.conf.j2
+    dest: /etc/ssh/sshd_config.d/10-kubeaudit.conf
+    mode: "0600"
+  notify: Validate and reload sshd
+
+# --- auditd: who touched what on the host ----------------------------------
+- name: Install auditd rules
+  ansible.builtin.template:
+    src: kubeaudit.rules.j2
+    dest: /etc/audit/rules.d/50-kubeaudit.rules
+    mode: "0600"
+  notify: Load audit rules
+
+- name: Enable auditd
+  ansible.builtin.systemd_service:
+    name: auditd
+    enabled: true
+    state: started
+
+# --- journald: keep logs across reboots -------------------------------------
+- name: Persistent journal
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/10-kubeaudit.conf
+    mode: "0644"
+    content: |
+      [Journal]
+      Storage=persistent
+      Compress=yes
+      SystemMaxUse=1G
+      ForwardToSyslog=no
+  notify: Restart journald
+
+# --- kernel ---------------------------------------------------------------
+- name: Kernel hardening sysctls
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/60-kubeaudit-hardening.conf
+    reload: true
+  loop: "{{ hardening_sysctls | dict2items }}"
+
+# --- firewall: default zone drops everything not opened by a role ----------
+- name: Enable firewalld
+  ansible.builtin.systemd_service:
+    name: firewalld
+    enabled: true
+    state: started
+
+- name: Allow SSH
+  ansible.posix.firewalld:
+    service: ssh
+    permanent: true
+    immediate: true
+    state: enabled

@@ -1,0 +1,26 @@
+# Full lab build:  ansible-playbook site.yml --ask-vault-pass
+# One layer only:  ansible-playbook site.yml --tags elk
+- name: Baseline hardening for every node
+  hosts: all
+  tags: [hardening]
+  roles:
+    - hardening
+
+- name: ELK node - PKI, Elasticsearch, Logstash, Kibana
+  hosts: elk
+  tags: [elk]
+  roles:
+    - pki
+    - elk
+
+- name: Kubernetes node - kubeadm, containerd, Calico, API audit
+  hosts: k8s
+  tags: [kubernetes]
+  roles:
+    - kubernetes
+
+- name: Workloads - KubeAudit app and Filebeat
+  hosts: k8s
+  tags: [app]
+  roles:
+    - kubeaudit
