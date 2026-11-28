@@ -1,0 +1,17 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: kubeaudit-ingress
+  namespace: kubeaudit-namespace
+spec:
+  rules:
+  - host: kubeaudit.local
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: kubeaudit-service
+            port:
+              number: 80

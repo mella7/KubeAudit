@@ -1,0 +1,80 @@
+---
+- name: Install and Configure ELK Stack
+  hosts: control-node
+  become: true
+  vars:
+    elk_host: "{{ control_node_ip }}"
+  tasks:
+    # Install Elasticsearch
+    - name: Install Elasticsearch
+      dnf:
+        name: elasticsearch
+        state: present
+
+    - name: Configure Elasticsearch
+      lineinfile:
+        path: /etc/elasticsearch/elasticsearch.yml
+        line: "{{ item }}"
+      with_items:
+        - "network.host: 0.0.0.0"
+        - "http.port: 9200"
+
+    - name: Enable and start Elasticsearch
+      systemd:
+        name: elasticsearch
+        enabled: yes
+        state: started
+
+    # Install Logstash
+    - name: Install Logstash
+      dnf:
+        name: logstash
+        state: present
+
+    - name: Configure Logstash pipeline
+      copy:
+        dest: /etc/logstash/conf.d/flask-pipeline.conf
+        content: |
+          input {
+            beats {
+              port => 5044
+            }
+          }
+          filter {
+            json {
+              source => "message"
+            }
+          }
+          output {
+            elasticsearch {
+              hosts => ["http://localhost:9200"]
+              index => "flask-logs-%{+YYYY.MM.dd}"
+            }
+          }
+
+    - name: Enable and start Logstash
+      systemd:
+        name: logstash
+        enabled: yes
+        state: started
+
+    # Install Kibana
+    - name: Install Kibana
+      dnf:
+        name: kibana
+        state: present
+
+    - name: Configure Kibana
+      lineinfile:
+        path: /etc/kibana/kibana.yml
+        line: "{{ item }}"
+      with_items:
+        - "server.host: 0.0.0.0"
+        - "elasticsearch.hosts: ['http://localhost:9200']"
+
+    - name: Enable and start Kibana
+      systemd:
+        name: kibana
+        enabled: yes
+        state: started
+

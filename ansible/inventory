@@ -1,0 +1,6 @@
+[control-node]
+192.168.166.135 control_node_ip=192.168.166.135
+
+[target-node]
+192.168.166.132 target_node_ip=192.168.166.132
+
