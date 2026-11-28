@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Audit trail{% endblock %}
+{% block content %}
+<h1>Audit trail</h1>
+<p class="muted">Process <code>{{ pid }}</code> on <code>{{ pod }}</code>, chain <code>{{ chain_id }}</code>. Last 100 events held in memory.</p>
+
+{% for r in reports %}
+  <div class="flash {{ 'flash-ok' if r.ok else 'flash-error' }}">
+    Chain <code>{{ r.chain_id }}</code>: {{ r.events }} events, seq {{ r.first_seq }}..{{ r.last_seq }},
+    {{ 'intact' if r.ok else (r.problems | join('; ')) }}
+  </div>
+{% endfor %}
+
+{% include "_events.html" %}
+{% endblock %}

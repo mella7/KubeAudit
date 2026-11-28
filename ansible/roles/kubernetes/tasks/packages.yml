@@ -1,0 +1,22 @@
+# The 2024 version used packages.cloud.google.com, which was shut down.
+# pkgs.k8s.io is the community-owned replacement, one repo per minor version.
+- name: Kubernetes package repository for v{{ kubernetes_minor }}
+  ansible.builtin.yum_repository:
+    name: kubernetes
+    description: Kubernetes v{{ kubernetes_minor }}
+    baseurl: https://pkgs.k8s.io/core:/stable:/v{{ kubernetes_minor }}/rpm/
+    gpgcheck: true
+    gpgkey: https://pkgs.k8s.io/core:/stable:/v{{ kubernetes_minor }}/rpm/repodata/repomd.xml.key
+    exclude: [kubelet, kubeadm, kubectl, cri-tools, kubernetes-cni]
+    enabled: true
+
+- name: Install kubelet, kubeadm, kubectl
+  ansible.builtin.dnf:
+    name: [kubelet, kubeadm, kubectl]
+    disable_excludes: kubernetes
+    state: present
+
+- name: Enable kubelet (kubeadm starts it with the right config)
+  ansible.builtin.systemd_service:
+    name: kubelet
+    enabled: true

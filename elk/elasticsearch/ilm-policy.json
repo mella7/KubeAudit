@@ -1,0 +1,26 @@
+{
+  "policy": {
+    "_meta": {
+      "description": "KubeAudit retention: 30 days writable, then read-only, deleted after 365 days",
+      "iso27001": "A.5.33 protection of records, A.8.15 logging"
+    },
+    "phases": {
+      "hot": {
+        "actions": {
+          "rollover": { "max_age": "7d", "max_primary_shard_size": "10gb" }
+        }
+      },
+      "warm": {
+        "min_age": "30d",
+        "actions": {
+          "readonly": {},
+          "forcemerge": { "max_num_segments": 1 }
+        }
+      },
+      "delete": {
+        "min_age": "365d",
+        "actions": { "delete": {} }
+      }
+    }
+  }
+}

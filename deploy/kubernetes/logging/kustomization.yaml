@@ -1,0 +1,23 @@
+# Filebeat DaemonSet: ships KubeAudit container logs and the Kubernetes API
+# audit log to Logstash on the ELK node.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: logging
+labels:
+  - pairs:
+      app.kubernetes.io/name: filebeat
+      app.kubernetes.io/part-of: kubeaudit
+    includeSelectors: true
+resources:
+  - namespace.yaml
+  - rbac.yaml
+  - daemonset.yaml
+configMapGenerator:
+  - name: filebeat-config
+    files:
+      - filebeat.yml
+  - name: filebeat-output
+    literals:
+      # Overridden per environment (Ansible writes the real value).
+      - LOGSTASH_HOSTS=logstash.example.internal:5044
+      - LOGSTASH_SSL_ENABLED=true

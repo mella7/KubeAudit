@@ -1,0 +1,4 @@
+hardening_audit_watch_paths:
+  - /etc/elasticsearch
+  - /etc/logstash
+  - /etc/kibana

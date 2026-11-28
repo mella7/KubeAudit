@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: kubeaudit
+labels:
+  - pairs:
+      app.kubernetes.io/name: kubeaudit
+      app.kubernetes.io/part-of: kubeaudit
+    includeSelectors: true
+resources:
+  - namespace.yaml
+  - serviceaccount.yaml
+  - configmap.yaml
+  - deployment.yaml
+  - service.yaml
+  - pdb.yaml
+  - hpa.yaml
+  - networkpolicy.yaml
+images:
+  - name: kubeaudit
+    newName: ghcr.io/mella7/kubeaudit
+    newTag: latest

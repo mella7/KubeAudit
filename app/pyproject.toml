@@ -1,0 +1,22 @@
+[project]
+name = "kubeaudit"
+version = "2.0.0"
+description = "Login portal that produces signed, ECS-formatted audit events for ELK"
+requires-python = ">=3.12"
+license = "MIT"
+authors = [{ name = "Mohamed Ali Mellah" }]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
+ignore = ["S101"]  # assert is fine in tests
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S105", "S106"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"

@@ -1,0 +1,37 @@
+- name: Docker CE repository (for containerd.io)
+  ansible.builtin.get_url:
+    url: https://download.docker.com/linux/rhel/docker-ce.repo
+    dest: /etc/yum.repos.d/docker-ce.repo
+    mode: "0644"
+
+- name: Install containerd
+  ansible.builtin.dnf:
+    name: containerd.io
+    state: present
+
+# The containerd.io package ships a config with the CRI plugin disabled.
+# Replace it once with the full default; the marker keeps later runs from
+# overwriting local edits.
+- name: Generate the full default containerd config once
+  ansible.builtin.shell:
+    cmd: >-
+      set -o pipefail &&
+      containerd config default > /etc/containerd/config.toml &&
+      touch /etc/containerd/.generated-by-kubeaudit
+    creates: /etc/containerd/.generated-by-kubeaudit
+  args:
+    executable: /bin/bash
+  notify: Restart containerd
+
+- name: Use the systemd cgroup driver (matches the kubelet)
+  ansible.builtin.replace:
+    path: /etc/containerd/config.toml
+    regexp: 'SystemdCgroup = false'
+    replace: 'SystemdCgroup = true'
+  notify: Restart containerd
+
+- name: Start containerd
+  ansible.builtin.systemd_service:
+    name: containerd
+    enabled: true
+    state: started

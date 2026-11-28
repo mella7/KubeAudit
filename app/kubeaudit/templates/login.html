@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Log in{% endblock %}
+{% block content %}
+<section class="auth">
+  <h1>Log in</h1>
+  <p class="muted">Failed attempts are counted per user and per IP. After too many, the account is locked for a while.</p>
+  <form method="post" action="{{ url_for('kubeaudit.login') }}" class="form" autocomplete="on">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ next }}">
+    <label>Username
+      <input type="text" name="username" required maxlength="64" autocomplete="username" autofocus>
+    </label>
+    <label>Password
+      <input type="password" name="password" required autocomplete="current-password">
+    </label>
+    <button type="submit" class="button">Log in</button>
+  </form>
+</section>
+{% endblock %}

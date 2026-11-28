@@ -1,0 +1,22 @@
+# Optional: publish the app through a Gateway API HTTPRoute instead of a
+# NodePort. Needs a Gateway controller (Envoy Gateway, Cilium, Traefik, ...)
+# and a Gateway named "platform" in namespace "gateway-system" with a TLS
+# listener. Add this component to an overlay with:
+#
+#   components:
+#     - ../../components/gateway-api
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - httproute.yaml
+patches:
+  - target:
+      kind: ConfigMap
+      name: kubeaudit-config
+    patch: |-
+      - op: replace
+        path: /data/KUBEAUDIT_TRUSTED_PROXIES
+        value: "1"
+      - op: replace
+        path: /data/KUBEAUDIT_SECURE_COOKIES
+        value: "true"

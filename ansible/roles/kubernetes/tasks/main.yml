@@ -1,0 +1,10 @@
+- name: Node prerequisites
+  ansible.builtin.import_tasks: prerequisites.yml
+- name: Container runtime
+  ansible.builtin.import_tasks: containerd.yml
+- name: Kubernetes packages
+  ansible.builtin.import_tasks: packages.yml
+- name: Control plane
+  ansible.builtin.import_tasks: control-plane.yml
+- name: Cluster add-ons
+  ansible.builtin.import_tasks: addons.yml

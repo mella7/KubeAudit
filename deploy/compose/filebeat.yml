@@ -1,0 +1,22 @@
+# Demo shipper: reads the app's NDJSON audit file from a shared volume.
+# In Kubernetes the same events are read from container stdout instead
+# (deploy/kubernetes/logging/filebeat.yml).
+filebeat.inputs:
+  - type: filestream
+    id: kubeaudit-app
+    paths:
+      - /var/log/kubeaudit/*.ndjson
+    parsers:
+      - ndjson:
+          target: ""
+          overwrite_keys: true
+          add_error_key: true
+    fields:
+      kubeaudit_stream: app
+    fields_under_root: true
+
+output.logstash:
+  hosts: ["logstash:5044"]
+
+logging.to_stderr: true
+logging.level: info

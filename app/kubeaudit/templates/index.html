@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Home{% endblock %}
+{% block content %}
+<section class="hero">
+  <p class="eyebrow">ISO/IEC 27001 · A.8.15 Logging · A.8.16 Monitoring</p>
+  <h1>Every login leaves evidence.</h1>
+  <p class="lead">
+    This portal is the system under audit. Sign-ins, failures, lockouts, denied pages and
+    crashes are written as signed ECS events, shipped by Filebeat to Logstash and kept in
+    Elasticsearch under a retention policy.
+  </p>
+  <div class="actions">
+    {% if user %}
+      <a class="button" href="{{ url_for('kubeaudit.dashboard') }}">Open dashboard</a>
+    {% else %}
+      <a class="button" href="{{ url_for('kubeaudit.login') }}">Log in</a>
+    {% endif %}
+  </div>
+  {% if not users_configured %}
+    <p class="warning">No users are configured. Set <code>KUBEAUDIT_USERS</code> or <code>KUBEAUDIT_USERS_FILE</code>.</p>
+  {% endif %}
+</section>
+
+<section class="grid">
+  <article class="card">
+    <h3>Who did what, when, from where</h3>
+    <p>Each event carries <code>user.name</code>, <code>source.ip</code>, <code>event.action</code>,
+       <code>event.outcome</code> and a request ID you can follow across pods.</p>
+  </article>
+  <article class="card">
+    <h3>Tamper-evident</h3>
+    <p>Events are chained with HMAC-SHA256. Delete or edit one in Elasticsearch and
+       <code>kubeaudit.verify</code> points at the exact sequence number.</p>
+  </article>
+  <article class="card">
+    <h3>Kubernetes API audit too</h3>
+    <p>The cluster's own audit log (secrets access, RBAC changes, <code>exec</code> into pods)
+       lands in the same place as the application events.</p>
+  </article>
+</section>
+{% endblock %}

@@ -1,0 +1,37 @@
+# ---- versions (one place to bump) -------------------------------------------
+elastic_version: "9.5.3"
+elastic_major: "9"
+kubernetes_minor: "1.36"
+calico_version: "v3.31.4"
+metrics_server_version: "v0.8.0"
+kubeaudit_image: ghcr.io/mella7/kubeaudit
+kubeaudit_image_tag: latest
+
+# ---- addressing --------------------------------------------------------------
+elk_address: "{{ hostvars[groups['elk'][0]]['ansible_host'] }}"
+k8s_address: "{{ hostvars[groups['k8s'][0]]['ansible_host'] }}"
+pod_cidr: 10.244.0.0/16
+service_cidr: 10.96.0.0/12
+# Who may open Kibana (5601) and the app NodePort (30080).
+admin_cidrs: ["0.0.0.0/0"]
+
+# ---- hardening ---------------------------------------------------------------
+selinux_state: enforcing
+ntp_servers: [0.rhel.pool.ntp.org, 1.rhel.pool.ntp.org, 2.rhel.pool.ntp.org]
+ssh_disable_password_auth: true
+login_banner: |
+  Authorised use only. All activity on this system is logged and may be
+  reviewed as part of the information security management system.
+
+# ---- log retention (ISO 27001 A.5.33 / A.8.15) -------------------------------
+retention_readonly_after: 30d
+retention_delete_after: 365d
+
+# ---- secrets -----------------------------------------------------------------
+# Real values live in inventory/group_vars/all/vault.yml (ansible-vault encrypted,
+# git-ignored). See vault.example.yml.
+repo_root: "{{ inventory_dir }}/../.."
+secrets_dir: "{{ inventory_dir }}/../.secrets"
+
+# Lab CA (roles/pki) location on the ELK node.
+pki_dir: /etc/kubeaudit/pki

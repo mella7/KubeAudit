@@ -1,0 +1,10 @@
+- name: Repository
+  ansible.builtin.import_tasks: repo.yml
+- name: Elasticsearch
+  ansible.builtin.import_tasks: elasticsearch.yml
+- name: Logstash
+  ansible.builtin.import_tasks: logstash.yml
+- name: Kibana
+  ansible.builtin.import_tasks: kibana.yml
+- name: Firewall
+  ansible.builtin.import_tasks: firewall.yml

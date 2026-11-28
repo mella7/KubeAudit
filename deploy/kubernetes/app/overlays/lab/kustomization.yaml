@@ -1,0 +1,37 @@
+# Two-VM lab (kubeadm on RHEL). Exposes the app on NodePort 30080 over plain
+# HTTP, so cookies cannot be marked Secure here. Put a TLS Gateway in front
+# (components/gateway-api) before calling this production.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+patches:
+  - target:
+      kind: Service
+      name: kubeaudit
+    patch: |-
+      - op: replace
+        path: /spec/type
+        value: NodePort
+      - op: add
+        path: /spec/externalTrafficPolicy
+        value: Local
+      - op: add
+        path: /spec/ports/0/nodePort
+        value: 30080
+  - target:
+      kind: ConfigMap
+      name: kubeaudit-config
+    patch: |-
+      - op: replace
+        path: /data/KUBEAUDIT_SECURE_COOKIES
+        value: "false"
+secretGenerator:
+  # Files are created by `make secrets` (or the Ansible app role) and are
+  # git-ignored. Nothing secret is ever committed.
+  - name: kubeaudit-secrets
+    namespace: kubeaudit
+    files:
+      - secret-key=secrets/secret-key
+      - audit-hmac-key=secrets/audit-hmac-key
+      - users.json=secrets/users.json

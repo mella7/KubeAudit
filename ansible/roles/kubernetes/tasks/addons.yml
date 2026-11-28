@@ -1,0 +1,39 @@
+- name: Install Calico, which enforces the NetworkPolicies
+  ansible.builtin.command: >-
+    {{ kubernetes_kubectl }} apply --server-side --force-conflicts
+    -f https://raw.githubusercontent.com/projectcalico/calico/{{ calico_version }}/manifests/calico.yaml
+  register: kubernetes_calico
+  changed_when: "'serverside-applied' in kubernetes_calico.stdout"
+
+- name: Wait for the node to be Ready
+  ansible.builtin.command: "{{ kubernetes_kubectl }} wait --for=condition=Ready node --all --timeout=300s"
+  changed_when: false
+
+# serverTLSBootstrap gives each kubelet a CA-signed serving cert, so
+# metrics-server can verify kubelets instead of using --kubelet-insecure-tls.
+# Only kubelet-serving requests from node identities are approved.
+- name: Approve kubelet serving certificates
+  ansible.builtin.shell:
+    cmd: >-
+      set -o pipefail &&
+      {{ kubernetes_kubectl }} get csr -o json
+      | jq -r '.items[]
+        | select((.status | length) == 0)
+        | select(.spec.signerName == "kubernetes.io/kubelet-serving")
+        | select(.spec.username | startswith("system:node:"))
+        | .metadata.name'
+      | xargs -r {{ kubernetes_kubectl }} certificate approve
+  args:
+    executable: /bin/bash
+  register: kubernetes_csr
+  changed_when: "'approved' in kubernetes_csr.stdout"
+  retries: 6
+  delay: 10
+  until: kubernetes_csr.rc == 0
+
+- name: Install metrics-server, which feeds the HPA
+  ansible.builtin.command: >-
+    {{ kubernetes_kubectl }} apply --server-side --force-conflicts
+    -f https://github.com/kubernetes-sigs/metrics-server/releases/download/{{ metrics_server_version }}/components.yaml
+  register: kubernetes_metrics
+  changed_when: "'serverside-applied' in kubernetes_metrics.stdout"

@@ -1,0 +1,27 @@
+- name: Elastic signing key
+  ansible.builtin.rpm_key:
+    key: https://artifacts.elastic.co/GPG-KEY-elasticsearch
+    state: present
+
+- name: Elastic package repository for major version {{ elastic_major }}
+  ansible.builtin.yum_repository:
+    name: elastic-{{ elastic_major }}
+    description: Elastic {{ elastic_major }}.x packages
+    baseurl: https://artifacts.elastic.co/packages/{{ elastic_major }}.x/yum
+    gpgcheck: true
+    gpgkey: https://artifacts.elastic.co/GPG-KEY-elasticsearch
+    enabled: true
+
+- name: Install the stack at one pinned version
+  ansible.builtin.dnf:
+    name:
+      - elasticsearch-{{ elastic_version }}
+      - logstash-{{ elastic_version }}
+      - kibana-{{ elastic_version }}
+    state: present
+
+# Change management (A.8.32): a routine `dnf upgrade` must not move the stack.
+- name: Lock the stack version
+  community.general.dnf_versionlock:
+    name: [elasticsearch, logstash, kibana]
+    state: present

@@ -1,0 +1,12 @@
+# {{ ansible_managed }}
+output {
+  elasticsearch {
+    id                          => "es-out"
+    hosts                       => ["{{ elk_es_url }}"]
+    user                        => "${ES_USER}"
+    password                    => "${ES_PASSWORD}"
+    ssl_enabled                 => true
+    ssl_certificate_authorities => ["/etc/logstash/certs/es_http_ca.crt"]
+    data_stream                 => "true"
+  }
+}

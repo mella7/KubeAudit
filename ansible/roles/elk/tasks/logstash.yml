@@ -1,0 +1,62 @@
+- name: Logstash certificate directory
+  ansible.builtin.file:
+    path: /etc/logstash/certs
+    state: directory
+    owner: root
+    group: logstash
+    mode: "0750"
+
+- name: Logstash TLS material
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "/etc/logstash/certs/{{ item.dest }}"
+    remote_src: true
+    owner: root
+    group: logstash
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: "{{ pki_dir }}/logstash.crt", dest: logstash.crt, mode: "0644" }
+    - { src: "{{ pki_dir }}/logstash.key", dest: logstash.key, mode: "0640" }
+    - { src: "{{ elk_es_ca }}", dest: es_http_ca.crt, mode: "0644" }
+  loop_control:
+    label: "{{ item.dest }}"
+  notify: Restart logstash
+
+- name: Pipeline - TLS Beats input
+  ansible.builtin.template:
+    src: 10-input-beats-tls.conf.j2
+    dest: /etc/logstash/conf.d/10-input-beats-tls.conf
+    mode: "0644"
+  notify: Restart logstash
+
+- name: Pipeline - shared filter from the repository
+  ansible.builtin.copy:
+    src: "{{ repo_root }}/elk/logstash/pipeline/20-filter.conf"
+    dest: /etc/logstash/conf.d/20-filter.conf
+    mode: "0644"
+  notify: Restart logstash
+
+- name: Pipeline - TLS Elasticsearch output
+  ansible.builtin.template:
+    src: 30-output-elasticsearch-tls.conf.j2
+    dest: /etc/logstash/conf.d/30-output-elasticsearch-tls.conf
+    mode: "0644"
+  notify: Restart logstash
+
+- name: Logstash credentials (environment, root-only)
+  ansible.builtin.copy:
+    dest: /etc/sysconfig/logstash
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      ES_USER=logstash_internal
+      ES_PASSWORD={{ vault_logstash_internal_password }}
+  no_log: true
+  notify: Restart logstash
+
+- name: Start Logstash
+  ansible.builtin.systemd_service:
+    name: logstash
+    enabled: true
+    state: started

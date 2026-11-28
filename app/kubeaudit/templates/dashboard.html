@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<h1>Hello, {{ user.name }}</h1>
+<dl class="facts">
+  <div><dt>Roles</dt><dd>{{ user.roles | join(', ') }}</dd></div>
+  <div><dt>Signed in</dt><dd>{{ login_at }} UTC</dd></div>
+  <div><dt>Your IP</dt><dd>{{ request.remote_addr }}</dd></div>
+  <div><dt>Request ID</dt><dd><code>{{ g.request_id }}</code></dd></div>
+</dl>
+
+<h2>Your recent activity on this pod</h2>
+<p class="muted">Only events handled by <code>{{ pod }}</code> show up here. The full history across all replicas is in Kibana.</p>
+{% include "_events.html" %}
+
+{% if not user.has_role('admin') %}
+<p class="muted">Try opening the <a href="{{ url_for('kubeaudit.admin_events') }}">audit trail</a> without the admin role, then look for <code>event.action: access-denied</code> in Kibana.</p>
+{% endif %}
+{% endblock %}

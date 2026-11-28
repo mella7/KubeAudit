@@ -1,0 +1,17 @@
+# {{ ansible_managed }}
+PermitRootLogin no
+{% if ssh_disable_password_auth %}
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+{% endif %}
+PermitEmptyPasswords no
+MaxAuthTries 3
+LoginGraceTime 30
+ClientAliveInterval 300
+ClientAliveCountMax 2
+X11Forwarding no
+AllowAgentForwarding no
+AllowTcpForwarding no
+# VERBOSE logs the key fingerprint of every login: who, not just which account.
+LogLevel VERBOSE
+Banner /etc/issue.net

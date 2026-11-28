@@ -1,0 +1,4 @@
+hardening_audit_watch_paths:
+  - /etc/kubernetes
+  - /etc/containerd
+  - /var/lib/kubelet/config.yaml

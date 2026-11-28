@@ -1,0 +1,13 @@
+# {{ ansible_managed }}
+# Filebeat -> Logstash over TLS with the lab CA. firewalld only lets the
+# Kubernetes node reach this port.
+input {
+  beats {
+    id                        => "beats-in"
+    port                      => 5044
+    ssl_enabled               => true
+    ssl_certificate           => "/etc/logstash/certs/logstash.crt"
+    ssl_key                   => "/etc/logstash/certs/logstash.key"
+    ssl_supported_protocols   => ["TLSv1.3", "TLSv1.2"]
+  }
+}

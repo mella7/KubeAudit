@@ -1,0 +1,8 @@
+pki_ca_common_name: KubeAudit Lab CA
+pki_validity_days: 825
+# Server certificates issued by the lab CA.
+pki_certificates:
+  - name: logstash
+    sans: ["IP:{{ elk_address }}", "DNS:{{ ansible_facts['fqdn'] }}", "DNS:localhost", "IP:127.0.0.1"]
+  - name: kibana
+    sans: ["IP:{{ elk_address }}", "DNS:{{ ansible_facts['fqdn'] }}", "DNS:localhost", "IP:127.0.0.1"]

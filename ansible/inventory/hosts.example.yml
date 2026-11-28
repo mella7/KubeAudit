@@ -1,0 +1,15 @@
+# Copy to hosts.yml and set your VM addresses.
+# Both nodes: RHEL 9 (or Rocky/Alma 9), a sudo-capable "ansible" user with
+# your SSH key in authorized_keys.
+all:
+  vars:
+    ansible_user: ansible
+  children:
+    elk:
+      hosts:
+        elk-node:
+          ansible_host: 192.168.166.135
+    k8s:
+      hosts:
+        k8s-node:
+          ansible_host: 192.168.166.132
