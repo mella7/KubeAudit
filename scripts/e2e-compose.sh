@@ -14,12 +14,27 @@ set +a
 ES=http://127.0.0.1:9200
 
 step() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
+
+# `docker compose wait` ignores containers that already exited, so poll the
+# one-shot service's state and exit code instead.
+completed_ok() {
+  local state
+  for _ in $(seq 1 120); do
+    state=$(docker compose ps -a --format '{{.State}} {{.ExitCode}}' "$1")
+    case "$state" in
+      "exited 0") return 0 ;;
+      exited*) echo "$1: $state"; return 1 ;;
+    esac
+    sleep 3
+  done
+  return 1
+}
 fail() { echo "FAIL: $*"; docker compose ps -a; docker compose logs --tail=80; exit 1; }
 
 step "start the stack"
 docker compose up -d --build
-docker compose wait es-setup | grep -qx 0 || fail "es-setup did not succeed"
-docker compose wait kibana-setup | grep -qx 0 || fail "kibana-setup did not succeed"
+completed_ok es-setup || fail "es-setup did not succeed"
+completed_ok kibana-setup || fail "kibana-setup did not succeed"
 docker compose ps
 
 step "traffic"

@@ -17,7 +17,10 @@ LABEL org.opencontainers.image.title="kubeaudit" \
       org.opencontainers.image.source="https://github.com/mella7/KubeAudit" \
       org.opencontainers.image.licenses="MIT"
 
+# HOME on /tmp: Gunicorn's control socket needs a writable home, and the
+# root filesystem is read-only (/tmp is a tmpfs / emptyDir).
 ENV PATH="/opt/venv/bin:$PATH" \
+    HOME=/tmp \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
