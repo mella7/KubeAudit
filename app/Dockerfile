@@ -6,7 +6,8 @@ ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /build
 COPY requirements.txt .
 RUN python -m venv /opt/venv \
- && /opt/venv/bin/pip install --no-cache-dir -r requirements.txt
+ && /opt/venv/bin/pip install --no-cache-dir -r requirements.txt \
+ && /opt/venv/bin/pip uninstall -y pip
 
 # ---- runtime: no compilers, no pip cache, non-root ---------------------------
 FROM python:3.13-slim AS runtime
@@ -20,7 +21,16 @@ ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
-RUN groupadd --gid 10001 kubeaudit \
+# Pull in Debian security fixes newer than the base image, and drop pip: the
+# app never installs anything at runtime, and pip's vendored libraries
+# (urllib3, msgpack, ...) are the image's main source of CVEs.
+# hadolint ignore=DL3005
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/* \
+ && python -m pip uninstall -y pip \
+ && rm -rf /usr/local/lib/python3.*/ensurepip \
+ && groupadd --gid 10001 kubeaudit \
  && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin kubeaudit
 
 COPY --from=build /opt/venv /opt/venv
